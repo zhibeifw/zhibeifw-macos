@@ -40,23 +40,39 @@ enum Prefs {
 /// 网络状态（NWPathMonitor）。“有没有网络连接”用系统的，不用“能否上网”检测。
 @MainActor
 final class Connectivity: ObservableObject {
-    static let shared = Connectivity()
-    /// 有没有网络（不再区分 Wi-Fi 还是流量）
-    @Published private(set) var connected = true
-    private let monitor = NWPathMonitor()
+    struct PathState {
+        var online: Bool?
+        var reconnections = 0
+    }
+
+    static let shared = Connectivity(monitor: NWPathMonitor())
+    @Published private(set) var pathState = PathState()
+    // 尚未收到系统回调时，允许已有的联网操作尝试请求。
+    var connected: Bool { pathState.online ?? true }
+    private let monitor: NWPathMonitor?
     var onReconnect: [() -> Void] = []
 
-    private init() {
-        monitor.pathUpdateHandler = { [weak self] path in
-            let c = path.status == .satisfied
-            Task { @MainActor in
-                guard let self else { return }
-                let was = self.connected
-                self.connected = c
-                if c && !was { self.onReconnect.forEach { $0() } }
-            }
+    init(monitor: NWPathMonitor?) {
+        self.monitor = monitor
+        monitor?.pathUpdateHandler = { [weak self] path in
+            MainActor.assumeIsolated { self?.update(connected: path.status == .satisfied) }
         }
-        monitor.start(queue: DispatchQueue(label: "net.monitor"))
+        monitor?.start(queue: .main)
+    }
+
+    func update(connected: Bool) {
+        guard pathState.online != connected else { return }
+        let restored = pathState.online == false && connected
+        pathState = PathState(online: connected, reconnections: pathState.reconnections + (restored ? 1 : 0))
+        if restored { onReconnect.forEach { $0() } }
+    }
+
+    func shouldRetryCover(since start: PathState) async -> Bool {
+        // 先过滤再异步等待，连续送达的离线、在线回调只唤醒等待者一次。
+        guard let online = await $pathState.filter({ $0.online == true }).values.first(where: { _ in true }),
+            !Task.isCancelled
+        else { return false }
+        return online.reconnections != start.reconnections
     }
 }
 

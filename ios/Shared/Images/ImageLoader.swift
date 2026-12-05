@@ -91,6 +91,20 @@ final class ImageLoader: @unchecked Sendable {
         return img
     }
 
+    /// 由在屏幕上的封面使用。离线失败后等系统恢复连接，再取一次。
+    @MainActor
+    func loadVisibleCover(_ path: String, maxPixel: Int, localFile: URL? = nil, onFailure: () -> Void = {}) async -> PlatformImage? {
+        let connection = Connectivity.shared
+        let start = connection.pathState
+        if let image = await load(path, maxPixel: maxPixel, localFile: localFile) { return image }
+        guard !Task.isCancelled else { return nil }
+        onFailure()
+        guard !path.isEmpty, !path.hasPrefix("local:"),
+            await connection.shouldRetryCover(since: start), !Task.isCancelled
+        else { return nil }
+        return await load(path, maxPixel: maxPixel, localFile: localFile)
+    }
+
     /// 保证这个尺寸要用的文件在磁盘上（小图没有就下原图），返回那个文件的路径；取不到返回 nil。预先下载也用它。
     @discardableResult
     func ensureOnDisk(_ path: String, _ requested: Int) async -> String? {
@@ -224,7 +238,9 @@ struct CoverImage: View {
     var radius: CGFloat
     var localFile: URL? = nil
     @State private var image: PlatformImage?
+    @State private var loadedKey: String?
     @State private var failed = false
+    @State private var requestedPx = 0
     @Environment(\.displayScale) private var scale
     /// 取图和缓存用的键。已下架的课目录里没有封面路径，但下载时存过本地封面：用“local:课程 ID”当键，
     /// 否则几门这样的课都用空字符串当键，会互相串图
@@ -233,9 +249,9 @@ struct CoverImage: View {
 
     var body: some View {
         // 正确尺寸还没解码好时，先用内存里这张图的任一尺寸顶上（播放页弹出、换尺寸时不闪色块）
-        let shown = image ?? (key.isEmpty ? nil : ImageLoader.shared.anyCached(key))
+        let shown = (loadedKey == key ? image : nil) ?? (key.isEmpty ? nil : ImageLoader.shared.anyCached(key))
         // 没有封面、或确实取不到：内容色块；还在加载：淡灰底（不像色块那样显眼）
-        let placeholder = key.isEmpty || failed ? placeholderColor(colorId).color : C.backgroundSecondary
+        let placeholder = key.isEmpty || (loadedKey == key && failed) ? placeholderColor(colorId).color : C.backgroundSecondary
         Rectangle().fill(placeholder)
             // 图片铺满容器、跟着容器走（不用上一帧量到的尺寸，动画中不会错位露出色块）
             .overlay {
@@ -244,43 +260,27 @@ struct CoverImage: View {
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .onGeometryChange(for: Int.self) {
                 coverRequestPx(Int($0.size.width * scale))
-            } action: { px in
-                if image.map({ Int(max($0.size.width, $0.size.height) * $0.scale) < px }) ?? true { load(px) }
+            } action: { requestedPx = $0 }
+            .task(id: [key, String(requestedPx), String(origin.version), localFile?.path ?? ""]) {
+                await loadCover(key, px: requestedPx, localFile: localFile)
             }
-            // 换了一门课（比如播放胶囊换到另一门课）：清掉旧图后要马上取新图，尺寸没变不会再触发上面的尺寸回调
-            .onChange(of: key) { _, _ in
-                image = nil; failed = false; task?.cancel(); if lastPx > 0 { load(nil) }
-            }
-            .onChange(of: origin.version) { _, _ in if image == nil { load(nil) } }
-            // 进了别的页面再回来：消失时取消了的请求要重新开始，否则会一直停在占位色
-            .onAppear { if image == nil && lastPx > 0 { load(nil) } }
-            // 不在消失时取消：播放胶囊在打开播放页、标签栏收起时会短暂消失又出现，取消了可能就停在占位色（真机上清除缓存后才恢复）。
-            // 下载本来就不随视图取消，省下的只是一次解码，不值得
             .accessibilityHidden(true)
     }
 
-    @State private var task: Task<Void, Never>?
-    @State private var lastPx = 0
-
-    private func load(_ px: Int?) {
-        let px = px ?? lastPx
+    private func loadCover(_ key: String, px: Int, localFile: URL?) async {
         // 没有封面路径但有本地封面（已下架、已下载的课）也要取
         guard !key.isEmpty, px > 0 else { return }
-        lastPx = px
-        if let c = ImageLoader.shared.cached(key, maxPixel: px, local: localFile != nil) { image = c; failed = false; return }
-        task?.cancel()
-        let p = key, lf = localFile
-        task = Task {
-            let img = await ImageLoader.shared.load(p, maxPixel: px, localFile: lf)
-            // 换了课时 onChange(of: path) 会取消这个任务
-            guard !Task.isCancelled else { return }
-            if let img {
-                failed = false
-                withAnimation(.easeOut(duration: Double(Tok.Motion.fadeMs) / 1000)) { image = img }
-            } else if image == nil {
-                failed = true
-            }
+        if loadedKey != key { image = nil; failed = false; loadedKey = key }
+        if let image, Int(max(image.size.width, image.size.height) * image.scale) >= px { return }
+        if let c = ImageLoader.shared.cached(key, maxPixel: px, local: localFile != nil) {
+            image = c; failed = false; return
         }
+        let loaded = await ImageLoader.shared.loadVisibleCover(key, maxPixel: px, localFile: localFile) {
+            if image == nil { failed = true }
+        }
+        guard !Task.isCancelled, let loaded else { return }
+        failed = false
+        withAnimation(.easeOut(duration: Double(Tok.Motion.fadeMs) / 1000)) { image = loaded }
     }
 }
 
