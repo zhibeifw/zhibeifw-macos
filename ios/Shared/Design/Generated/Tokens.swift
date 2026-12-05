@@ -392,6 +392,30 @@ enum Tok {
             static let idleTrackOffset: CGFloat = 4
             static let metadataOffset: CGFloat = 4
         }
+        enum WindowsLayout {
+            static let sidebarMinimum: CGFloat = 138
+            static let sidebarMaximum: CGFloat = 210
+            static let sidebarFraction: CGFloat = 0.19
+            static let sidebarPadding: CGFloat = 10
+            static let headerInset: CGFloat = 20
+            static let headerFont: CGFloat = 18
+            static let bodyInset: CGFloat = 24
+            static let scrollInset: CGFloat = 20
+            static let shelfGap: CGFloat = 32
+            static let shelfTitleGap: CGFloat = 12
+            static let shelfCardGap: CGFloat = 20
+            static let shelfTitleFont: CGFloat = 18
+            static let shelfSmallCard: CGFloat = 220
+            static let shelfLargeCard: CGFloat = 320
+            static let shelfFullWidth: CGFloat = 820
+            static let shelfScaleWidth: CGFloat = 870
+            static let shelfMinimumScale: CGFloat = 0.65
+            static let courseMaxWidth: CGFloat = 820
+            static let courseCoverWidth: CGFloat = 300
+            static let courseTitleFont: CGFloat = 28
+            static let courseListTitleFont: CGFloat = 20
+            static let coursePillRadius: CGFloat = 20
+        }
         enum WindowsMiniPlayer {
             static let width: CGFloat = 744
             static let height: CGFloat = 56

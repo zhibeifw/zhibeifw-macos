@@ -215,7 +215,7 @@ struct MacAboutView: View {
             .frame(width: 420)
             VStack(spacing: 4) {
                 Text("智悲佛网")
-                Text("版本 " + AppInfo.version)
+                Text(AppInfo.aboutVersion)
             }
             .font(.caption).foregroundStyle(.secondary)
         }

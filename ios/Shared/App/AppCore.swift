@@ -2,6 +2,7 @@ import SwiftUI
 import Observation
 #if os(macOS)
 import AppKit
+import Security
 #elseif os(watchOS)
 import WatchKit
 #else
@@ -30,6 +31,30 @@ struct AlertSpec: Identifiable {
 
 enum AppInfo {
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
+
+    static var aboutVersion: String { "版本 \(version) · \(channelLabel)" }
+
+    private static var channelLabel: String {
+        #if DEBUG || ZBFW_TEST_BUILD || targetEnvironment(simulator)
+        guard let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String else { return "测试版" }
+        return "测试版（构建 \(build)）"
+        #elseif os(macOS)
+        return isDeveloperIDSigned ? "下载版" : "商店版"
+        #else
+        return "商店版"
+        #endif
+    }
+
+    #if os(macOS)
+    static let isDeveloperIDSigned: Bool = {
+        var code: SecCode?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return false }
+        var requirement: SecRequirement?
+        let text = "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists" as CFString
+        guard SecRequirementCreateWithString(text, [], &requirement) == errSecSuccess, let requirement else { return false }
+        return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
+    }()
+    #endif
 }
 
 /// iPhone 和 Apple TV 共用的状态与动作：数据库、课程目录同步、主页数据、播放入口、进度和收藏。
