@@ -1,7 +1,7 @@
 import SwiftUI
 import Observation
 
-/// Mac 版入口。共用的状态与动作在 AppCore（ios/Shared/App）；Mac 自己的界面状态在 MacModel。
+/// Mac 版入口。共用的状态与动作在 AppCore（Shared/App）；Mac 自己的界面状态在 MacModel。
 /// 只有一个主窗口（和 Mac 上的“播客”“音乐”一样），另有“关于智悲佛网”窗口；菜单栏多一个“控制”菜单。
 @main
 struct ZhibeiFWMacApp: App {

@@ -151,7 +151,7 @@
 			<key>name</key>
 			<string>Version.xcconfig</string>
 			<key>path</key>
-			<string>../Version.xcconfig</string>
+			<string>Version.xcconfig</string>
 			<key>sourceTree</key>
 			<string>SOURCE_ROOT</string>
 		</dict>
